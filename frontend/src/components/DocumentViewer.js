@@ -1,0 +1,261 @@
+import React, { useState, useEffect } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { Card, Typography, Spin, Button, Space, Tag, message, Modal, Form } from 'antd';
+import { EditOutlined, ExpandOutlined, ArrowLeftOutlined, SaveOutlined } from '@ant-design/icons';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import rehypeHighlight from 'rehype-highlight';
+import apiService from '../services/apiService';
+
+const { Title, Text } = Typography;
+const { TextArea } = Form.Item;
+
+const DocumentViewer = () => {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const [document, setDocument] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [keywords, setKeywords] = useState([]);
+  const [isEditing, setIsEditing] = useState(false);
+  const [editForm] = Form.useForm();
+  const [isExpanding, setIsExpanding] = useState(false);
+  const [expandKeyword, setExpandKeyword] = useState('');
+
+  useEffect(() => {
+    fetchDocument();
+  }, [id]);
+
+  const fetchDocument = async () => {
+    try {
+      setLoading(true);
+      const doc = await apiService.getDocument(id);
+      setDocument(doc);
+      setKeywords(doc.keywords ? JSON.parse(doc.keywords) : []);
+      
+      // 设置编辑表单的初始值
+      editForm.setFieldsValue({
+        title: doc.title,
+        content: doc.content
+      });
+    } catch (error) {
+      console.error('获取文档失败:', error);
+      message.error('获取文档失败');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleEdit = () => {
+    setIsEditing(true);
+  };
+
+  const handleSave = async (values) => {
+    try {
+      await apiService.updateDocument(id, values.content, values.title);
+      message.success('文档更新成功');
+      setIsEditing(false);
+      fetchDocument();
+    } catch (error) {
+      console.error('更新失败:', error);
+      message.error('更新失败');
+    }
+  };
+
+  const handleExpand = async (keyword) => {
+    if (!keyword.trim()) return;
+    
+    try {
+      setIsExpanding(true);
+      await apiService.expandDocument(id, keyword);
+      message.success(`正在扩展 "${keyword}" 的相关内容`);
+      setExpandKeyword('');
+    } catch (error) {
+      console.error('扩展失败:', error);
+      message.error('扩展失败');
+    } finally {
+      setIsExpanding(false);
+    }
+  };
+
+  const extractBoldKeywords = (content) => {
+    if (!content) return [];
+    const boldRegex = /\*\*([^*]+)\*\*/g;
+    const matches = [];
+    let match;
+    while ((match = boldRegex.exec(content)) !== null) {
+      matches.push(match[1]);
+    }
+    return [...new Set(matches)];
+  };
+
+  const renderDocumentContent = () => {
+    if (!document) return null;
+
+    if (isEditing) {
+      return (
+        <Form
+          form={editForm}
+          layout="vertical"
+          onFinish={handleSave}
+          initialValues={{
+            title: document.title,
+            content: document.content
+          }}
+        >
+          <Form.Item
+            label="标题"
+            name="title"
+            rules={[{ required: true, message: '请输入标题' }]}
+          >
+            <input style={{ fontSize: 20, fontWeight: 'bold' }} />
+          </Form.Item>
+
+          <Form.Item
+            label="内容"
+            name="content"
+            rules={[{ required: true, message: '请输入内容' }]}
+          >
+            <textarea
+              rows={20}
+              style={{ fontFamily: 'monospace' }}
+              placeholder="支持Markdown格式..."
+            />
+          </Form.Item>
+
+          <Form.Item>
+            <Space>
+              <Button type="primary" htmlType="submit" icon={<SaveOutlined />}>
+                保存
+              </Button>
+              <Button onClick={() => setIsEditing(false)}>
+                取消
+              </Button>
+            </Space>
+          </Form.Item>
+        </Form>
+      );
+    }
+
+    return (
+      <div>
+        <div style={{ marginBottom: 16 }}>
+          <Space>
+            <Button
+              icon={<ArrowLeftOutlined />}
+              onClick={() => navigate('/')}
+            >
+              返回
+            </Button>
+            <Button
+              icon={<EditOutlined />}
+              onClick={handleEdit}
+            >
+              编辑
+            </Button>
+          </Space>
+        </div>
+
+        <div style={{ marginBottom: 16 }}>
+          <Text type="secondary">
+            创建时间: {new Date(document.created_at).toLocaleString()}
+          </Text>
+          <br />
+          <Text type="secondary">
+            最后更新: {new Date(document.updated_at).toLocaleString()}
+          </Text>
+          {document.parent_id && (
+            <div>
+              <Text type="secondary">
+                父文档: <Tag>{document.parent_title || '未知'}</Tag>
+              </Text>
+            </div>
+          )}
+        </div>
+
+        {keywords.length > 0 && (
+          <div style={{ marginBottom: 16 }}>
+            <Title level={4}>相关关键词</Title>
+            <Space wrap>
+              {keywords.map((keyword, index) => (
+                <Tag
+                  key={index}
+                  color="blue"
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => handleExpand(keyword)}
+                >
+                  {keyword}
+                </Tag>
+              ))}
+            </Space>
+          </div>
+        )}
+
+        <div className="markdown-content">
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm]}
+            rehypePlugins={[rehypeHighlight]}
+          >
+            {document.content || '文档内容为空'}
+          </ReactMarkdown>
+        </div>
+
+        {/* 从内容中提取的加粗关键词 */}
+        <div style={{ marginTop: 24 }}>
+          <Title level={4}>扩展更多概念</Title>
+          <Space wrap>
+            {extractBoldKeywords(document.content).map((keyword, index) => (
+              <Button
+                key={index}
+                size="small"
+                icon={<ExpandOutlined />}
+                onClick={() => handleExpand(keyword)}
+                loading={isExpanding}
+              >
+                扩展 "{keyword}"
+              </Button>
+            ))}
+          </Space>
+        </div>
+      </div>
+    );
+  };
+
+  if (loading) {
+    return (
+      <div style={{ textAlign: 'center', padding: '40px' }}>
+        <Spin size="large" />
+        <p>加载文档中...</p>
+      </div>
+    );
+  }
+
+  if (!document) {
+    return (
+      <div style={{ textAlign: 'center', padding: '40px' }}>
+        <p>文档不存在</p>
+        <Button type="primary" onClick={() => navigate('/')}>
+          返回首页
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <Card>
+        <Title level={2} style={{ marginBottom: 16 }}>
+          {document.title}
+          {!document.is_complete && (
+            <span style={{ fontSize: 14, color: '#666', marginLeft: 12 }}>
+              (生成中...)
+            </span>
+          )}
+        </Title>
+        
+        {renderDocumentContent()}
+      </Card>
+    </div>
+  );
+};
+
+export default DocumentViewer;
