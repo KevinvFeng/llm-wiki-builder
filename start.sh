@@ -44,6 +44,7 @@ asyncio.run(init())
 "
 
 # 启动后端服务
+export $(cat .env | xargs)
 nohup uvicorn main:app --host 0.0.0.0 --port 8000 --reload > backend.log 2>&1 &
 echo "后端服务已启动在 http://localhost:8000"
 cd ..
