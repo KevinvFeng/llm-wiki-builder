@@ -20,6 +20,9 @@ const DocumentViewer = () => {
   const [editForm] = Form.useForm();
   const [isExpanding, setIsExpanding] = useState(false);
   const [expandKeyword, setExpandKeyword] = useState('');
+  const [selectedText, setSelectedText] = useState('');
+  const [showSelectionMenu, setShowSelectionMenu] = useState(false);
+  const [selectionPosition, setSelectionPosition] = useState({ x: 0, y: 0 });
 
   useEffect(() => {
     fetchDocument();
@@ -90,6 +93,54 @@ const DocumentViewer = () => {
       matches.push(match[1]);
     }
     return [...new Set(matches)];
+  };
+
+  const handleTextSelection = () => {
+    const selection = window.getSelection();
+    const text = selection.toString().trim();
+    
+    if (text && text.length > 0) {
+      setSelectedText(text);
+      
+      // 获取选中文本的位置
+      const range = selection.getRangeAt(0);
+      const rect = range.getBoundingClientRect();
+      
+      setSelectionPosition({
+        x: rect.left + rect.width / 2,
+        y: rect.bottom + window.scrollY
+      });
+      setShowSelectionMenu(true);
+    } else {
+      setShowSelectionMenu(false);
+      setSelectedText('');
+    }
+  };
+
+  const handleSelectionExpand = async () => {
+    if (!selectedText.trim()) return;
+    
+    try {
+      setIsExpanding(true);
+      setShowSelectionMenu(false);
+      await apiService.expandDocument(id, selectedText);
+      message.success(`正在扩展 "${selectedText}" 的相关内容`);
+      setSelectedText('');
+      // 刷新文档列表
+      setTimeout(() => {
+        window.location.href = '/';
+      }, 1000);
+    } catch (error) {
+      console.error('扩展失败:', error);
+      message.error('扩展失败');
+    } finally {
+      setIsExpanding(false);
+    }
+  };
+
+  const closeSelectionMenu = () => {
+    setShowSelectionMenu(false);
+    setSelectedText('');
   };
 
   const renderDocumentContent = () => {
@@ -195,12 +246,55 @@ const DocumentViewer = () => {
         )}
 
         <div className="markdown-content">
-          <ReactMarkdown
-            remarkPlugins={[remarkGfm]}
-            rehypePlugins={[rehypeHighlight]}
+          <div
+            onMouseUp={handleTextSelection}
+            style={{ userSelect: 'text', cursor: 'text' }}
           >
-            {document.content || '文档内容为空'}
-          </ReactMarkdown>
+            <ReactMarkdown
+              remarkPlugins={[remarkGfm]}
+              rehypePlugins={[rehypeHighlight]}
+            >
+              {document.content || '文档内容为空'}
+            </ReactMarkdown>
+          </div>
+        </div>
+
+        {/* 划词扩展浮动菜单 */}
+        {showSelectionMenu && (
+          <div
+            style={{
+              position: 'absolute',
+              top: selectionPosition.y,
+              left: selectionPosition.x,
+              transform: 'translateX(-50%)',
+              zIndex: 1000,
+              backgroundColor: '#fff',
+              border: '1px solid #ddd',
+              borderRadius: '4px',
+              boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+              padding: '8px 12px',
+              cursor: 'pointer',
+              fontSize: '12px'
+            }}
+            onMouseLeave={closeSelectionMenu}
+          >
+            <Button
+              type="primary"
+              size="small"
+              icon={<ExpandOutlined />}
+              onClick={handleSelectionExpand}
+              loading={isExpanding}
+            >
+              扩展 "{selectedText.substring(0, 10)}{selectedText.length > 10 ? '...' : ''}"
+            </Button>
+          </div>
+        )}
+
+        {/* 划词扩展提示 */}
+        <div style={{ marginTop: 16, padding: '12px', backgroundColor: '#f5f5f5', borderRadius: '4px' }}>
+          <Text type="secondary" style={{ fontSize: '12px' }}>
+            💡 提示：选中任意文字后，会出现"扩展"按钮，可以扩展你感兴趣的内容
+          </Text>
         </div>
 
         {/* 从内容中提取的加粗关键词 */}
