@@ -69,6 +69,10 @@ const DocumentViewer = () => {
       await apiService.expandDocument(id, keyword);
       message.success(`正在扩展 "${keyword}" 的相关内容`);
       setExpandKeyword('');
+      // 刷新文档列表以显示新扩展的文档
+      setTimeout(() => {
+        window.location.href = '/';
+      }, 1000);
     } catch (error) {
       console.error('扩展失败:', error);
       message.error('扩展失败');

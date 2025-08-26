@@ -116,14 +116,14 @@ class DocumentService:
     async def expand_document(self, document_id: str, keyword: str) -> Document:
         async with self.async_session() as session:
             result = await session.execute(select(Document).where(Document.id == document_id))
-            parent_doc = result.scalar_one_or_none()
-            if not parent_doc:
-                raise ValueError("父文档不存在")
+            source_doc = result.scalar_one_or_none()
+            if not source_doc:
+                raise ValueError("源文档不存在")
             
-            # 检查是否已存在该关键词的子文档
+            # 检查是否已存在该关键词的文档（平级目录，parent_id为None）
             existing_result = await session.execute(
                 select(Document).where(
-                    Document.parent_id == document_id,
+                    Document.parent_id.is_(None),
                     Document.title == keyword
                 )
             )
@@ -133,14 +133,14 @@ class DocumentService:
             
             new_document = Document(
                 title=keyword,
-                parent_id=document_id
+                parent_id=None  # 平级目录结构
             )
             session.add(new_document)
             await session.commit()
             await session.refresh(new_document)
             
-            # 在后台生成扩展内容
-            asyncio.create_task(self._generate_expanded_content(new_document.id, parent_doc.content))
+            # 在后台生成扩展内容，使用源文档内容作为上下文
+            asyncio.create_task(self._generate_expanded_content(new_document.id, source_doc.content))
             
             return new_document
     
